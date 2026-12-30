@@ -92,5 +92,5 @@ class AppConstants {
 
   // App info
   static const String appName = 'Omni Prism';
-  static const String appVersion = '1.0.1';
+  static const String appVersion = '1.0.2';
 }

@@ -18,6 +18,9 @@ class ImageViewerState {
   final ImageItem? currentImage;
   final bool isFullscreen;
   final bool isVisible;
+
+  /// Whether only the opened image is listed while its folder is being read
+  final bool isScanning;
   final String? error;
 
   const ImageViewerState({
@@ -28,6 +31,7 @@ class ImageViewerState {
     this.currentImage,
     this.isFullscreen = false,
     this.isVisible = true,
+    this.isScanning = false,
     this.error,
   });
 
@@ -40,6 +44,7 @@ class ImageViewerState {
         currentImage = null,
         isFullscreen = false,
         isVisible = true,
+        isScanning = false,
         error = null;
 
   /// Creates a copy with updated fields
@@ -51,6 +56,7 @@ class ImageViewerState {
     ImageItem? currentImage,
     bool? isFullscreen,
     bool? isVisible,
+    bool? isScanning,
     String? error,
   }) {
     return ImageViewerState(
@@ -61,6 +67,7 @@ class ImageViewerState {
       currentImage: currentImage ?? this.currentImage,
       isFullscreen: isFullscreen ?? this.isFullscreen,
       isVisible: isVisible ?? this.isVisible,
+      isScanning: isScanning ?? this.isScanning,
       error: error ?? this.error,
     );
   }
@@ -88,6 +95,7 @@ class ImageViewerState {
         other.currentImage == currentImage &&
         other.isFullscreen == isFullscreen &&
         other.isVisible == isVisible &&
+        other.isScanning == isScanning &&
         other.error == error;
   }
 
@@ -100,6 +108,7 @@ class ImageViewerState {
         currentImage,
         isFullscreen,
         isVisible,
+        isScanning,
         error,
       );
 

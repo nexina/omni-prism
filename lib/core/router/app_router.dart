@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:omni_prism/core/class/working_file.dart';
+import 'package:omni_prism/core/config/app_settings.dart';
 import 'package:omni_prism/core/di/injection_container.dart';
 import 'package:omni_prism/features/gallery/presentation/pages/gallery_page.dart';
 import 'package:omni_prism/features/about/presentation/pages/about_page.dart';
+import 'package:omni_prism/features/settings/presentation/pages/settings_page.dart';
 import 'package:omni_prism/features/image_viewer/presentation/pages/image_viewer_page.dart';
 import 'package:omni_prism/features/image_viewer/presentation/bloc/image_viewer_bloc.dart';
 
@@ -26,9 +28,14 @@ class AppRouter {
   static const String settingsPath = settingsRoute;
   static const String editImagePath = editImageRoute;
 
+  /// Image the app was launched with; the router starts in the viewer when set.
+  /// Must be assigned before [router] is first used.
+  static WorkingFile? launchFile;
+
   /// The GoRouter instance
   static final GoRouter router = GoRouter(
-    initialLocation: homePath,
+    initialLocation: launchFile == null ? homePath : imageViewerPath,
+    initialExtra: launchFile,
     redirect: (context, state) {
       final uri = state.uri;
 
@@ -61,18 +68,13 @@ class AppRouter {
         path: imageViewerPath,
         name: imageViewerRoute,
         pageBuilder: (context, state) {
-          final extra = state.extra;
-          final (workingFile, fullscreen) = switch (extra) {
-            (WorkingFile file, bool fullscreen) => (file, fullscreen),
-            WorkingFile file => (file, false),
-            _ => (null, false),
-          };
+          final workingFile = state.extra as WorkingFile;
           return NoTransitionPage(
             child: BlocProvider<ImageViewerBloc>(
               create: (_) => getIt<ImageViewerBloc>(),
               child: ImageViewerPage(
-                workingFile: workingFile!,
-                startFullscreen: fullscreen,
+                workingFile: workingFile,
+                startFullscreen: getIt<AppSettings>().openFullscreen,
               ),
             ),
           );
@@ -91,9 +93,7 @@ class AppRouter {
         path: settingsPath,
         name: settingsRoute,
         pageBuilder: (context, state) {
-          return NoTransitionPage(
-            child: const _PlaceholderPage(title: 'Settings'),
-          );
+          return const NoTransitionPage(child: SettingsPage());
         },
       ),
 
@@ -108,16 +108,9 @@ class AppRouter {
     ],
   );
 
-  /// Navigate to image viewer with a working file, optionally starting
-  /// in fullscreen
-  static Future<void> navigateToImageViewer(
-    WorkingFile file, {
-    bool fullscreen = false,
-  }) {
-    return router.pushNamed<void>(
-      imageViewerRoute,
-      extra: (file, fullscreen),
-    );
+  /// Navigate to image viewer with a working file
+  static Future<void> navigateToImageViewer(WorkingFile file) {
+    return router.pushNamed<void>(imageViewerRoute, extra: file);
   }
 
   /// Navigate to gallery
@@ -140,10 +133,12 @@ class AppRouter {
     router.pushNamed(editImageRoute);
   }
 
-  /// Go back
+  /// Go back, or to the gallery if there is nothing to go back to
   static void goBack() {
     if (router.canPop()) {
       router.pop();
+    } else {
+      router.go(homePath);
     }
   }
 }

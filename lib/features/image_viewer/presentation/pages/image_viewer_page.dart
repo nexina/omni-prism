@@ -1,11 +1,15 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:omni_prism/core/class/working_file.dart';
+import 'package:omni_prism/core/config/app_settings.dart';
 import 'package:omni_prism/core/config/constants.dart';
 import 'package:omni_prism/core/config/theme.dart';
+import 'package:omni_prism/core/di/injection_container.dart';
+import 'package:omni_prism/core/router/app_router.dart';
 import 'package:omni_prism/core/utils/format_utils.dart';
 import 'package:omni_prism/core/utils/path_utils.dart';
 import 'package:omni_prism/core/utils/window_utils.dart';
@@ -37,6 +41,17 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   PageController? _pageController;
   bool _isZoomed = false;
 
+  /// Rotation of each turned image, by path. Only the view turns; the files
+  /// are left as they are.
+  final Map<String, int> _quarterTurns = {};
+
+  /// Whether [_pageController] was made while only one image was listed
+  bool _isPreviewController = false;
+
+  /// Thumbnails wait for this, so they don't compete with the opened image
+  bool _isOpenedImageDecoded = false;
+  bool _isDecodeRequested = false;
+
   /// Whether this page made the window fullscreen
   bool _isWindowFullScreen = false;
 
@@ -58,6 +73,22 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_isDecodeRequested) return;
+    _isDecodeRequested = true;
+    // Shares the cache entry of the image on screen, so nothing decodes twice
+    precacheImage(
+      FileImage(File(widget.workingFile.workingPath)),
+      context,
+      // Formats like SVG fail here; the viewer draws them itself
+      onError: (_, __) {},
+    ).whenComplete(() {
+      if (mounted) setState(() => _isOpenedImageDecoded = true);
+    });
+  }
+
+  @override
   void dispose() {
     _pageController?.dispose();
     if (_isWindowFullScreen) WindowUtils.setFullScreen(false);
@@ -71,10 +102,28 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     WindowUtils.setFullScreen(value);
   }
 
+  void _rotate(int turns) {
+    final path = context.read<ImageViewerBloc>().state.currentImage?.path;
+    if (path == null) return;
+    setState(() {
+      _quarterTurns[path] = ((_quarterTurns[path] ?? 0) + turns) % 4;
+    });
+  }
+
+  /// Black behind the viewer, if a normal window should not be see-through
+  double _overlayOpacity(ImageViewerState state, double seeThrough) {
+    final solid =
+        !state.isFullscreen && !getIt<AppSettings>().transparentWindow;
+    return solid ? 1 : seeThrough;
+  }
+
   /// Keeps the PageView in step with the bloc's current index
   void _syncPage(int index) {
     final controller = _pageController;
-    if (controller == null || !controller.hasClients) return;
+    // A preview controller is replaced on the next build, not scrolled
+    if (controller == null || !controller.hasClients || _isPreviewController) {
+      return;
+    }
     final page = controller.page?.round() ?? controller.initialPage;
     if (page == index) return;
     if ((page - index).abs() == 1) {
@@ -104,7 +153,8 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
         ),
         BlocListener<ImageViewerBloc, ImageViewerState>(
           listenWhen: (prev, curr) => prev.isFullscreen != curr.isFullscreen,
-          listener: (context, state) => _setWindowFullScreen(state.isFullscreen),
+          listener: (context, state) =>
+              _setWindowFullScreen(state.isFullscreen),
         ),
         BlocListener<ImageViewerBloc, ImageViewerState>(
           listenWhen: (prev, curr) =>
@@ -123,25 +173,29 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
           switch (state.status) {
             case ImageViewerStatus.initial:
             case ImageViewerStatus.loading:
-              return const BackgroundBuilder(
+              return BackgroundBuilder(
                 transparent: true,
-                child: Center(
+                overlayOpacity: _overlayOpacity(state, 0.5),
+                child: const Center(
                   child: CircularProgressIndicator(color: Colors.white),
                 ),
               );
             case ImageViewerStatus.empty:
               return _buildMessage(
+                state,
                 icon: Icons.image_not_supported_outlined,
                 message: 'No images left in this folder',
               );
             case ImageViewerStatus.error:
               return _buildMessage(
+                state,
                 icon: Icons.error_outline,
                 message: 'Error: ${state.error}',
               );
             case ImageViewerStatus.loaded:
               if (state.currentImage == null) {
                 return _buildMessage(
+                  state,
                   icon: Icons.image_not_supported_outlined,
                   message: 'Nothing to show',
                 );
@@ -153,12 +207,20 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     );
   }
 
-  Widget _buildMessage({required IconData icon, required String message}) {
+  Widget _buildMessage(
+    ImageViewerState state, {
+    required IconData icon,
+    required String message,
+  }) {
     return BackgroundBuilder(
       transparent: true,
+      overlayOpacity: _overlayOpacity(state, 0.5),
       child: Column(
         children: [
-          ViewerAppBar(title: PathUtils.getFileName(widget.workingFile.path)),
+          ViewerAppBar(
+            title: PathUtils.getFileName(widget.workingFile.path),
+            onBack: AppRouter.goBack,
+          ),
           Expanded(
             child: Center(
               child: Column(
@@ -185,10 +247,21 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     final bloc = context.read<ImageViewerBloc>();
     final image = state.currentImage!;
     final showChrome = state.isVisible;
-    _pageController ??= PageController(initialPage: state.currentIndex);
+
+    // Once the folder is listed the opened image moves to its real index, so
+    // start over there instead of scrolling past its neighbours
+    final old = _pageController;
+    if (old != null && _isPreviewController && !state.isScanning) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      _pageController = null;
+    }
+    if (_pageController == null) {
+      _pageController = PageController(initialPage: state.currentIndex);
+      _isPreviewController = state.isScanning;
+    }
 
     final details = <String>[
-      '${state.displayIndex} / ${state.totalImages}',
+      if (!state.isScanning) '${state.displayIndex} / ${state.totalImages}',
       if (image.creationTime.isNotEmpty) image.creationTime,
       if (image.size != null) FormatUtils.formatBytes(image.size!),
     ].join('  ·  ');
@@ -201,6 +274,9 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
             bloc.add(const NavigatePrev()),
         const SingleActivator(LogicalKeyboardKey.delete): () =>
             _showDeleteDialog(context),
+        const SingleActivator(LogicalKeyboardKey.keyR): () => _rotate(1),
+        const SingleActivator(LogicalKeyboardKey.keyR, shift: true): () =>
+            _rotate(-1),
         const SingleActivator(LogicalKeyboardKey.keyF): () =>
             bloc.add(const ToggleFullscreen()),
         const SingleActivator(LogicalKeyboardKey.f11): () =>
@@ -211,7 +287,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
           if (state.isFullscreen) {
             bloc.add(const ToggleFullscreen());
           } else {
-            Navigator.of(context).maybePop();
+            AppRouter.goBack();
           }
         },
       },
@@ -219,11 +295,12 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
         autofocus: true,
         child: BackgroundBuilder(
           transparent: true,
-          overlayOpacity: showChrome ? 0.5 : 0.85,
+          overlayOpacity: _overlayOpacity(state, showChrome ? 0.5 : 0.85),
           child: Column(
             children: [
               if (showChrome)
                 ViewerAppBar(
+                  onBack: AppRouter.goBack,
                   title: image.title,
                   desc: details,
                   actions: _buildActions(context, state),
@@ -232,6 +309,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                 child: Stack(
                   children: [
                     PageView.builder(
+                      key: ObjectKey(_pageController),
                       controller: _pageController,
                       physics: _isZoomed
                           ? const NeverScrollableScrollPhysics()
@@ -247,6 +325,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                         return ZoomableImage(
                           key: ValueKey(item.path),
                           imagePath: item.path,
+                          quarterTurns: _quarterTurns[item.path] ?? 0,
                           onTap: () => bloc.add(const ToggleVisibility()),
                           onZoomChanged: (zoomed) {
                             if (zoomed != _isZoomed) {
@@ -273,7 +352,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                   ],
                 ),
               ),
-              if (showChrome && state.totalImages > 1)
+              if (showChrome && state.totalImages > 1 && _isOpenedImageDecoded)
                 ImageOverview(
                   imagePaths: state.images.map((e) => e.path).toList(),
                   currentIndex: state.currentIndex,
@@ -290,6 +369,16 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   List<Widget> _buildActions(BuildContext context, ImageViewerState state) {
     final bloc = context.read<ImageViewerBloc>();
     return [
+      _ActionButton(
+        icon: Icons.rotate_left,
+        tooltip: 'Rotate left (Shift+R)',
+        onPressed: () => _rotate(-1),
+      ),
+      _ActionButton(
+        icon: Icons.rotate_right,
+        tooltip: 'Rotate right (R)',
+        onPressed: () => _rotate(1),
+      ),
       if (_canShare)
         _ActionButton(
           icon: Icons.share,
@@ -323,7 +412,33 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     ];
   }
 
+  /// Pixel size of an image as shown upright, or null if it can't be decoded
+  Future<Size?> _dimensionsOf(String path) {
+    final result = Completer<Size?>();
+    final stream = FileImage(File(path)).resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (info, _) {
+        if (!result.isCompleted) {
+          result.complete(Size(
+            info.image.width.toDouble(),
+            info.image.height.toDouble(),
+          ));
+        }
+        info.dispose();
+        stream.removeListener(listener);
+      },
+      onError: (_, __) {
+        if (!result.isCompleted) result.complete(null);
+        stream.removeListener(listener);
+      },
+    );
+    stream.addListener(listener);
+    return result.future;
+  }
+
   void _showInfoDialog(BuildContext context, ImageItem image) {
+    final dimensions = _dimensionsOf(image.path);
     final rows = <(String, String)>[
       ('Name', image.title),
       ('Folder', PathUtils.getDirectoryPath(image.path)),
@@ -338,33 +453,49 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
         title: const Text('Information', style: AppTheme.dialogTitleStyle),
         content: SizedBox(
           width: 400,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (label, value) in rows)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 80,
-                        child: Text(
-                          label,
-                          style: const TextStyle(color: Colors.white70),
-                        ),
+          child: FutureBuilder<Size?>(
+            future: dimensions,
+            builder: (context, snapshot) {
+              String pixels(double? value) {
+                if (value != null) return '${value.round()} px';
+                return snapshot.connectionState == ConnectionState.done
+                    ? 'Not available'
+                    : '…';
+              }
+
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (label, value) in [
+                    ...rows,
+                    ('Width', pixels(snapshot.data?.width)),
+                    ('Height', pixels(snapshot.data?.height)),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 80,
+                            child: Text(
+                              label,
+                              style: const TextStyle(color: Colors.white70),
+                            ),
+                          ),
+                          Expanded(
+                            child: SelectableText(
+                              value,
+                              style: AppTheme.dialogContentStyle,
+                            ),
+                          ),
+                        ],
                       ),
-                      Expanded(
-                        child: SelectableText(
-                          value,
-                          style: AppTheme.dialogContentStyle,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
+                    ),
+                ],
+              );
+            },
           ),
         ),
         actions: [
@@ -459,7 +590,8 @@ class _NavigationButton extends StatelessWidget {
     return Align(
       alignment: alignment,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppConstants.paddingLarge),
+        padding:
+            const EdgeInsets.symmetric(horizontal: AppConstants.paddingLarge),
         child: Material(
           color: Colors.black.withValues(alpha: 0.4),
           shape: const CircleBorder(),

@@ -1,5 +1,6 @@
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:omni_prism/core/config/app_settings.dart';
 import 'package:omni_prism/features/image_viewer/data/datasources/local/image_local_datasource.dart';
 import 'package:omni_prism/features/image_viewer/data/repositories/image_repository.dart';
 import 'package:omni_prism/features/image_viewer/domain/repositories/image_repository.dart';
@@ -28,6 +29,8 @@ Future<void> init() async {
   /// ----------------------------------------------------------
   final sharedPreferences = await SharedPreferences.getInstance();
   getIt.registerLazySingleton<SharedPreferences>(() => sharedPreferences);
+
+  getIt.registerLazySingleton(() => AppSettings(getIt()));
 
   /// ----------------------------------------------------------
   /// Feature: Image Viewer

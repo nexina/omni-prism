@@ -7,6 +7,9 @@ class ZoomableImage extends StatefulWidget {
   final String imagePath;
   final VoidCallback? onTap;
 
+  /// Clockwise rotation in steps of 90 degrees
+  final int quarterTurns;
+
   /// Called when the image goes from fitted to zoomed in, and back
   final ValueChanged<bool>? onZoomChanged;
 
@@ -15,6 +18,7 @@ class ZoomableImage extends StatefulWidget {
     required this.imagePath,
     this.onTap,
     this.onZoomChanged,
+    this.quarterTurns = 0,
   });
 
   @override
@@ -77,10 +81,13 @@ class _ZoomableImageState extends State<ZoomableImage> {
         child: SizedBox.expand(
           child: Padding(
             padding: const EdgeInsets.all(24.0),
-            child: FileImageView(
-              path: widget.imagePath,
-              fit: BoxFit.contain,
-              placeholderSize: 120,
+            child: RotatedBox(
+              quarterTurns: widget.quarterTurns,
+              child: FileImageView(
+                path: widget.imagePath,
+                fit: BoxFit.contain,
+                placeholderSize: 120,
+              ),
             ),
           ),
         ),

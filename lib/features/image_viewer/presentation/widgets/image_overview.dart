@@ -27,19 +27,17 @@ class ImageOverview extends StatefulWidget {
 }
 
 class _ImageOverviewState extends State<ImageOverview> {
-  final ScrollController _scrollController = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrent(false));
-  }
+  // Starting at the current image avoids decoding thumbnails from the top of
+  // the folder only to scroll away from them
+  late final ScrollController _scrollController = ScrollController(
+    initialScrollOffset: widget.currentIndex * ImageOverview.itemExtent,
+  );
 
   @override
   void didUpdateWidget(covariant ImageOverview oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.currentIndex != widget.currentIndex) {
-      _scrollToCurrent(true);
+      _scrollToCurrent();
     }
   }
 
@@ -50,19 +48,15 @@ class _ImageOverviewState extends State<ImageOverview> {
   }
 
   /// List padding lets every item be centered, so the offset is just index * extent
-  void _scrollToCurrent(bool animate) {
+  void _scrollToCurrent() {
     if (!mounted || !_scrollController.hasClients) return;
     final target = (widget.currentIndex * ImageOverview.itemExtent)
         .clamp(0.0, _scrollController.position.maxScrollExtent);
-    if (animate) {
-      _scrollController.animateTo(
-        target,
-        duration: const Duration(milliseconds: AppConstants.scrollAnimationDuration),
-        curve: Curves.easeOut,
-      );
-    } else {
-      _scrollController.jumpTo(target);
-    }
+    _scrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: AppConstants.scrollAnimationDuration),
+      curve: Curves.easeOut,
+    );
   }
 
   @override

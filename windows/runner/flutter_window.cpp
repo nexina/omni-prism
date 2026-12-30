@@ -4,6 +4,45 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+namespace {
+
+// Lets the desktop show wherever Flutter paints nothing, as on Linux.
+// SetWindowCompositionAttribute is undocumented and missing from the SDK
+// headers, so it is declared here and looked up at runtime. If it is not
+// available the window simply stays opaque.
+void EnableTransparentBackground(HWND window) {
+  struct AccentPolicy {
+    DWORD state;
+    DWORD flags;
+    DWORD gradient_color;
+    DWORD animation_id;
+  };
+  struct CompositionAttributeData {
+    DWORD attribute;
+    PVOID data;
+    SIZE_T size;
+  };
+  using SetAttribute = BOOL(WINAPI*)(HWND, CompositionAttributeData*);
+
+  HMODULE user32 = ::GetModuleHandleW(L"user32.dll");
+  if (!user32) {
+    return;
+  }
+  auto set_attribute = reinterpret_cast<SetAttribute>(
+      ::GetProcAddress(user32, "SetWindowCompositionAttribute"));
+  if (!set_attribute) {
+    return;
+  }
+
+  // ACCENT_ENABLE_TRANSPARENTGRADIENT with a fully transparent color
+  AccentPolicy accent = {2, 2, 0, 0};
+  // 19 is WCA_ACCENT_POLICY
+  CompositionAttributeData data = {19, &accent, sizeof(accent)};
+  set_attribute(window, &data);
+}
+
+}  // namespace
+
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
@@ -26,6 +65,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  EnableTransparentBackground(GetHandle());
 
   window_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(

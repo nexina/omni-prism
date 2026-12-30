@@ -183,6 +183,11 @@ class _GalleryHeader extends StatelessWidget {
                   : null,
             ),
           ),
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined, color: Colors.white),
+            onPressed: AppRouter.navigateToSettings,
+          ),
           const SizedBox(width: 8),
           _WhiteButton(
             label: 'Add Folder',

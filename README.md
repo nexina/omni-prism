@@ -60,11 +60,11 @@ newgrp lxd  # or log out/in
 # Build the snap
 snapcraft pack --use-lxd
 ```
-The generated `.snap` file will be in the project root (e.g., `omni-prism_1.0.1_amd64.snap`).
+The generated `.snap` file will be in the project root (e.g., `omni-prism_1.0.2_amd64.snap`).
 
 #### 2. Test it locally
 ```bash
-sudo snap install --dangerous omni-prism_1.0.1_amd64.snap
+sudo snap install --dangerous omni-prism_1.0.2_amd64.snap
 snap run omni-prism
 ```
 
@@ -77,7 +77,7 @@ snapcraft register omni-prism
 #### 4. Upload to the Snap Store
 Upload to the `edge` channel first for testing:
 ```bash
-snapcraft upload --release=edge omni-prism_1.0.1_amd64.snap
+snapcraft upload --release=edge omni-prism_1.0.2_amd64.snap
 ```
 
 #### 5. Promote to stable

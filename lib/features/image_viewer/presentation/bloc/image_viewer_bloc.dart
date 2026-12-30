@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:path/path.dart' as p;
 import 'package:omni_prism/features/image_viewer/data/models/image_item.dart';
@@ -37,9 +39,25 @@ class ImageViewerBloc extends Bloc<ImageViewerEvent, ImageViewerState> {
     on<SetFolderPath>(_onSetFolderPath);
   }
 
-  /// Loads images from a folder
+  /// Loads images from a folder. A requested image is shown right away, and
+  /// the rest of its folder is filled in once it has been read.
   Future<void> _onLoadImages(LoadImages event, Emitter<ImageViewerState> emit) async {
-    emit(state.copyWith(status: ImageViewerStatus.loading));
+    final initialPath = event.initialPath;
+    ImageItem? opened;
+
+    if (initialPath == null) {
+      emit(state.copyWith(status: ImageViewerStatus.loading));
+    } else {
+      opened = _itemFor(initialPath);
+      emit(state.copyWith(
+        status: ImageViewerStatus.loaded,
+        folderPath: event.folderPath,
+        images: [opened],
+        currentIndex: 0,
+        currentImage: opened,
+        isScanning: true,
+      ));
+    }
 
     try {
       final images = List<ImageItem>.from(await _getImagesInFolder(event.folderPath));
@@ -47,11 +65,14 @@ class ImageViewerBloc extends Bloc<ImageViewerEvent, ImageViewerState> {
       // Find initial index, keeping the requested file even if the folder
       // scan did not pick it up (e.g. unreadable folder or unknown extension)
       int initialIndex = event.initialIndex;
-      final initialPath = event.initialPath;
-      if (initialPath != null) {
-        initialIndex = images.indexWhere((e) => p.equals(e.path, initialPath));
-        if (initialIndex == -1) {
-          images.insert(0, ImageItem.fromFile(initialPath));
+      if (opened != null) {
+        initialIndex = images.indexWhere((e) => p.equals(e.path, opened!.path));
+        // It may have been deleted while the folder was being read
+        if (state.status == ImageViewerStatus.empty) {
+          if (initialIndex != -1) images.removeAt(initialIndex);
+          initialIndex = 0;
+        } else if (initialIndex == -1) {
+          images.insert(0, opened);
           initialIndex = 0;
         }
       }
@@ -60,6 +81,7 @@ class ImageViewerBloc extends Bloc<ImageViewerEvent, ImageViewerState> {
         emit(state.copyWith(
           status: ImageViewerStatus.empty,
           folderPath: event.folderPath,
+          isScanning: false,
         ));
         return;
       }
@@ -74,13 +96,27 @@ class ImageViewerBloc extends Bloc<ImageViewerEvent, ImageViewerState> {
         images: images,
         currentIndex: initialIndex,
         currentImage: images[initialIndex],
+        isScanning: false,
       ));
     } catch (e) {
+      // Keep showing the opened image if only its folder could not be read
       emit(state.copyWith(
-        status: ImageViewerStatus.error,
+        status: opened == null ? ImageViewerStatus.error : null,
+        isScanning: false,
         error: e.toString(),
       ));
     }
+  }
+
+  /// Item for a single file, with its details when they can be read
+  ImageItem _itemFor(String path) {
+    final stat = FileStat.statSync(path);
+    final exists = stat.type != FileSystemEntityType.notFound;
+    return ImageItem.fromFile(
+      path,
+      modified: exists ? stat.modified : null,
+      size: exists ? stat.size : null,
+    );
   }
 
   /// Navigates to next image

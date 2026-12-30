@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'package:omni_prism/core/utils/file_utils.dart';
 import 'package:omni_prism/core/utils/file_type_utils.dart';
 import 'package:omni_prism/core/config/constants.dart';
@@ -19,7 +20,12 @@ abstract class ImageLocalDataSource {
 /// Implementation of image local data source using file system
 class ImageLocalDataSourceImpl implements ImageLocalDataSource {
   @override
-  Future<List<ImageItem>> getImagesInFolder(String folderPath) async {
+  Future<List<ImageItem>> getImagesInFolder(String folderPath) {
+    // Listing and stat-ing a large folder would stall the UI thread
+    return Isolate.run(() => _scanFolder(folderPath));
+  }
+
+  static Future<List<ImageItem>> _scanFolder(String folderPath) async {
     final files = await FileUtils.getFilesInDirectory(folderPath);
     final imageItems = <ImageItem>[];
 
